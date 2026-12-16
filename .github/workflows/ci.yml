@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  server:
+    name: Server — test & lint
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7.0
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval \"db.adminCommand('ping')\""
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    defaults:
+      run:
+        working-directory: server
+
+    env:
+      NODE_ENV: test
+      MONGODB_URI: mongodb://localhost:27017/taskboard-test
+      JWT_SECRET: ci-test-secret
+      JWT_ACCESS_EXPIRES: 15m
+      JWT_REFRESH_EXPIRES_DAYS: 7
+      ALLOW_DEV_LOGIN: "true"
+      PORT: 5000
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start server in background
+        run: node src/index.js &
+        env:
+          NODE_ENV: test
+
+      - name: Wait for server
+        run: |
+          for i in $(seq 1 15); do
+            if curl -sf http://localhost:5000/health; then
+              echo "Server ready"
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Run e2e tests
+        run: node test-e2e.js
+
+      - name: Run Phase 2 tests
+        run: node test-p2.js
+
+      - name: Run Phase 3 tests
+        run: node test-p3.js
+
+      - name: Run Phase 4 tests
+        run: node test-p4.js
+
+      - name: Run scheduler test
+        run: node test-scheduler.js
+
+      - name: Run mention test
+        run: node test-mentions.js
+
+  client:
+    name: Client — build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+        env:
+          REACT_APP_API_URL: http://localhost:5000/api
+          REACT_APP_ALLOW_DEV_LOGIN: "true"
+          CI: "false"   # don't treat warnings as errors
+
+  docker:
+    name: Docker — build images
+    runs-on: ubuntu-latest
+    needs: [server, client]
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build server image
+        run: docker build -t taskboard-server:${{ github.sha }} ./server
+
+      - name: Build client image
+        run: docker build -t taskboard-client:${{ github.sha }} ./client
+        env:
+          REACT_APP_API_URL: /api
