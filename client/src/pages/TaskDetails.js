@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { updateTask, addComment, fetchTasks } from '../store/slices/taskSlice';
 import { fetchProjects } from '../store/slices/projectSlice';
-import { Edit, Save, Cancel, CalendarMonth, Person, Comment, Flag } from '@mui/icons-material';
+import { Edit, Save, Cancel, CalendarMonth, Comment, Flag, AttachFile, CheckBox, CheckBoxOutlineBlank, DeleteOutline, Add, Label } from '@mui/icons-material';
+import { LinearProgress, Chip } from '@mui/material';
+import axiosInstance from '../utils/axios';
+import { toast } from 'react-toastify';
 
 const TaskDetails = () => {
   const { projectId, taskId } = useParams();
@@ -16,14 +19,12 @@ const TaskDetails = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [comment, setComment] = useState('');
   const [editedTask, setEditedTask] = useState({
-    title: '',
-    description: '',
-    status: '',
-    assignedTo: '',
-    dueDate: '',
-    priority: ''
+    title: '', description: '', status: '', assignedTo: '', dueDate: '', priority: ''
   });
   const [imageError, setImageError] = useState({});
+  const [newCheckItem, setNewCheckItem] = useState('');
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const fileInputRef = useRef(null);
 
   // Get tasks for the current project
   const projectTasks = tasksByProject[projectId] || [];
@@ -352,8 +353,156 @@ const TaskDetails = () => {
           ))}
         </div>
       </div>
+
+      {/* Checklist Section */}
+      <div className="bg-white dark:bg-black-900 rounded-xl p-6 shadow-lg border border-black-100 dark:border-black-800">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center space-x-2">
+            <CheckBox className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-lg font-semibold text-black-900 dark:text-white">
+              Checklist
+              {task.checklist?.length > 0 && (
+                <span className="ml-2 text-sm text-gray-500">
+                  {task.checklist.filter(i => i.completed).length}/{task.checklist.length}
+                </span>
+              )}
+            </h2>
+          </div>
+        </div>
+        {task.checklist?.length > 0 && (
+          <LinearProgress
+            variant="determinate"
+            value={Math.round((task.checklist.filter(i => i.completed).length / task.checklist.length) * 100)}
+            sx={{ mb: 2, height: 6, borderRadius: 3, bgcolor: '#e5e7eb', '& .MuiLinearProgress-bar': { borderRadius: 3 } }}
+          />
+        )}
+        <div className="space-y-2 mb-4">
+          {(task.checklist || []).map((item) => (
+            <div key={item._id} className="flex items-center gap-3 group">
+              <button
+                onClick={async () => {
+                  try {
+                    await axiosInstance.patch(`/projects/${projectId}/tasks/${taskId}/checklist/${item._id}`);
+                    dispatch(fetchTasks(projectId));
+                  } catch { toast.error('Failed to update item'); }
+                }}
+                className="text-blue-600 dark:text-blue-400 flex-shrink-0"
+              >
+                {item.completed
+                  ? <CheckBox className="h-5 w-5" />
+                  : <CheckBoxOutlineBlank className="h-5 w-5" />}
+              </button>
+              <span className={`flex-1 text-sm ${item.completed ? 'line-through text-gray-400' : 'text-gray-900 dark:text-white'}`}>
+                {item.text}
+              </span>
+              <button
+                onClick={async () => {
+                  try {
+                    await axiosInstance.delete(`/projects/${projectId}/tasks/${taskId}/checklist/${item._id}`);
+                    dispatch(fetchTasks(projectId));
+                  } catch { toast.error('Failed to delete item'); }
+                }}
+                className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-600 transition-opacity"
+              >
+                <DeleteOutline className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <form onSubmit={async (e) => {
+          e.preventDefault();
+          if (!newCheckItem.trim()) return;
+          try {
+            await axiosInstance.post(`/projects/${projectId}/tasks/${taskId}/checklist`, { text: newCheckItem });
+            setNewCheckItem('');
+            dispatch(fetchTasks(projectId));
+          } catch { toast.error('Failed to add item'); }
+        }} className="flex gap-2">
+          <input
+            value={newCheckItem}
+            onChange={(e) => setNewCheckItem(e.target.value)}
+            placeholder="Add checklist item…"
+            className="flex-1 px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+          />
+          <button type="submit" className="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">
+            <Add className="h-4 w-4" />
+          </button>
+        </form>
+      </div>
+
+      {/* Attachments Section */}
+      <div className="bg-white dark:bg-black-900 rounded-xl p-6 shadow-lg border border-black-100 dark:border-black-800">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center space-x-2">
+            <AttachFile className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+            <h2 className="text-lg font-semibold text-black-900 dark:text-white">
+              Attachments {task.attachments?.length > 0 && <span className="text-sm text-gray-500">({task.attachments.length})</span>}
+            </h2>
+          </div>
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadingFile}
+            className="inline-flex items-center px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-60"
+          >
+            {uploadingFile ? 'Uploading…' : <><Add className="h-4 w-4 mr-1" />Add File</>}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={async (e) => {
+              if (!e.target.files?.length) return;
+              setUploadingFile(true);
+              try {
+                const form = new FormData();
+                Array.from(e.target.files).forEach(f => form.append('files', f));
+                await axiosInstance.post(`/projects/${projectId}/tasks/${taskId}/attachments`, form, {
+                  headers: { 'Content-Type': 'multipart/form-data' }
+                });
+                dispatch(fetchTasks(projectId));
+                toast.success('File(s) uploaded');
+              } catch (err) {
+                toast.error(err.response?.data?.message || 'Upload failed');
+              } finally {
+                setUploadingFile(false);
+                e.target.value = '';
+              }
+            }}
+          />
+        </div>
+        {(!task.attachments || task.attachments.length === 0) ? (
+          <p className="text-sm text-gray-500 text-center py-4">No attachments yet. Click "Add File" to upload.</p>
+        ) : (
+          <div className="space-y-2">
+            {task.attachments.map((att) => (
+              <div key={att._id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-lg group">
+                <a href={att.url} target="_blank" rel="noopener noreferrer"
+                  className="flex items-center gap-2 text-sm text-blue-600 hover:underline truncate">
+                  <AttachFile className="h-4 w-4 flex-shrink-0" />
+                  <span className="truncate">{att.filename}</span>
+                  {att.size && <span className="text-gray-400 text-xs flex-shrink-0">({(att.size / 1024).toFixed(0)}KB)</span>}
+                </a>
+                <button
+                  onClick={async () => {
+                    try {
+                      await axiosInstance.delete(`/projects/${projectId}/tasks/${taskId}/attachments/${att._id}`);
+                      dispatch(fetchTasks(projectId));
+                      toast.success('Attachment deleted');
+                    } catch { toast.error('Failed to delete'); }
+                  }}
+                  className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-600 transition-opacity ml-2"
+                >
+                  <DeleteOutline className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
     </div>
   );
 };
 
-export default TaskDetails; 
+export default TaskDetails;

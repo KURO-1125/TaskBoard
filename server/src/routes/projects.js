@@ -6,6 +6,7 @@ const auth = require('../middleware/auth');
 const { requireProjectAccess, requireProjectOwner } = require('../middleware/projectAccess');
 const taskRoutes = require('./taskRoutes');
 const projectAutomations = require('./projectAutomations');
+const taskExtras = require('./taskExtras');
 
 // All routes are protected
 router.use(auth);
@@ -27,6 +28,9 @@ router.post('/:id/invite', requireProjectOwner('id'), projectController.inviteUs
 
 // Task routes (nested under projects)
 router.use('/:projectId/tasks', taskRoutes);
+
+// Task extras: checklist, attachments, labels
+router.use('/:projectId/tasks/:taskId', taskExtras);
 
 // Automation routes (nested under projects)
 router.use('/:projectId/automations', projectAutomations);

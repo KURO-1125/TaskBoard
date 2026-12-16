@@ -31,6 +31,19 @@ exports.devLogin = async (req, res) => {
     }
     const token = generateAccessToken(user._id);
     const refresh = await generateRefreshToken(user._id, getIp(req));
+    // Set httpOnly cookies for browsers; also include in body for API clients
+    if (req.cookies !== undefined) {
+      res.cookie('access_token', token, {
+        httpOnly: true, secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+        maxAge: 15 * 60 * 1000
+      });
+      res.cookie('refresh_token', refresh, {
+        httpOnly: true, secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000
+      });
+    }
     res.json({
       token,
       refreshToken: refresh,
@@ -206,19 +219,29 @@ exports.refreshToken = async (req, res) => {
   }
 };
 
-// Logout — revoke all refresh tokens for this user
+// Logout — revoke all refresh tokens for this user and clear cookies
 exports.logout = async (req, res) => {
   try {
+    let userId = null;
+    // Try Bearer header
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const decoded = require('jsonwebtoken').decode(authHeader.split(' ')[1]);
-      if (decoded && decoded.userId) {
-        await revokeAllUserTokens(decoded.userId);
-      }
+      if (decoded) userId = decoded.userId;
     }
+    // Try cookie
+    if (!userId && req.cookies && req.cookies.access_token) {
+      const decoded = require('jsonwebtoken').decode(req.cookies.access_token);
+      if (decoded) userId = decoded.userId;
+    }
+    if (userId) await revokeAllUserTokens(userId);
+    // Clear cookies
+    res.clearCookie('access_token');
+    res.clearCookie('refresh_token');
     res.json({ message: 'Logged out successfully' });
-  } catch (error) {
-    // Logout should always succeed from the client's perspective
+  } catch {
+    res.clearCookie('access_token');
+    res.clearCookie('refresh_token');
     res.json({ message: 'Logged out successfully' });
   }
 };

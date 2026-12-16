@@ -51,69 +51,13 @@ function getTransport() {
   return fallbackTransport;
 }
 
+const { invitationTemplate } = require('./emailTemplates');
+
 /**
  * Send an invitation email
  */
 async function sendInvitation({ to, inviterName, projectName, token }) {
-  const baseUrl = process.env.CLIENT_URL || 'http://localhost:3000';
-  const acceptUrl = `${baseUrl}/invitations/${token}`;
-  const text = `
-${inviterName} has invited you to join the project "${projectName}" on TaskBoard Pro.
-
-Click the link below to accept the invitation:
-${acceptUrl}
-
-If the link doesn't work, copy and paste it into your browser.
-
-— TaskBoard Pro
-`;
-
-  const html = `
-<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <h2 style="color: #333;">You're invited to join "${projectName}"</h2>
-  <p style="color: #666;">${inviterName} has invited you to collaborate on this project.</p>
-  <a href="${acceptUrl}" 
-     style="display: inline-block; background: #2563eb; color: white; padding: 14px 28px; 
-            text-decoration: none; border-radius: 8px; font-weight: 600; margin: 16px 0;">
-    Accept Invitation
-  </a>
-  <p style="color: #999; font-size: 14px;">
-    If the button doesn't work, copy and paste this link into your browser:<br>
-    <a href="${acceptUrl}">${acceptUrl}</a>
-  </p>
-  <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
-  <p style="color: #999; font-size: 12px;">
-    — TaskBoard Pro<br>
-    Your project collaboration platform
-  </p>
-</div>
-`;
-
-  await getTransport().sendMail({
-    from: `"TaskBoard Pro" <${process.env.FROM_EMAIL || 'noreply@taskboard.local'}>`,
-    to,
-    subject: `${inviterName} invited you to "${projectName}"`,
-    text,
-    html
-  });
-}
-
-/**
- * Send a notification email (digest, optional)
- */
-async function sendNotification({ to, subject, message, projectName }) {
-  const html = `
-<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <h3 style="color: #333;">${subject}</h3>
-  <p style="color: #666;">${message}</p>
-  ${projectName ? `<p style="color: #2563eb;">Project: ${projectName}</p>` : ''}
-  <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
-  <p style="color: #999; font-size: 12px;">
-    — TaskBoard Pro
-  </p>
-</div>
-`;
-
+  const { subject, html } = invitationTemplate({ inviterName, projectName, token });
   await getTransport().sendMail({
     from: `"TaskBoard Pro" <${process.env.FROM_EMAIL || 'noreply@taskboard.local'}>`,
     to,
@@ -122,4 +66,60 @@ async function sendNotification({ to, subject, message, projectName }) {
   });
 }
 
-module.exports = { sendInvitation, sendNotification };
+/**
+ * Send a notification email (generic)
+ */
+async function sendNotification({ to, subject, message, projectName, ctaText, ctaUrl }) {
+  const { notificationTemplate } = require('./emailTemplates');
+  const { html } = notificationTemplate({ subject, message, projectName, ctaText, ctaUrl });
+  await getTransport().sendMail({
+    from: `"TaskBoard Pro" <${process.env.FROM_EMAIL || 'noreply@taskboard.local'}>`,
+    to,
+    subject,
+    html
+  });
+}
+
+/**
+ * Send a task-assigned notification email
+ */
+async function sendTaskAssigned({ to, assigneeName, assignerName, taskTitle, projectName, taskUrl }) {
+  const { taskAssignedTemplate } = require('./emailTemplates');
+  const { subject, html } = taskAssignedTemplate({ assigneeName, assignerName, taskTitle, projectName, taskUrl });
+  await getTransport().sendMail({
+    from: `"TaskBoard Pro" <${process.env.FROM_EMAIL || 'noreply@taskboard.local'}>`,
+    to,
+    subject,
+    html
+  });
+}
+
+/**
+ * Send a due-date reminder email
+ */
+async function sendDueReminder({ to, userName, taskTitle, projectName, dueDate, taskUrl, overdue }) {
+  const { taskDueTemplate } = require('./emailTemplates');
+  const { subject, html } = taskDueTemplate({ userName, taskTitle, projectName, dueDate, taskUrl, overdue });
+  await getTransport().sendMail({
+    from: `"TaskBoard Pro" <${process.env.FROM_EMAIL || 'noreply@taskboard.local'}>`,
+    to,
+    subject,
+    html
+  });
+}
+
+/**
+ * Send a @mention email
+ */
+async function sendMentionEmail({ to, mentionedName, commenterName, taskTitle, projectName, commentText, taskUrl }) {
+  const { commentMentionTemplate } = require('./emailTemplates');
+  const { subject, html } = commentMentionTemplate({ mentionedName, commenterName, taskTitle, projectName, commentText, taskUrl });
+  await getTransport().sendMail({
+    from: `"TaskBoard Pro" <${process.env.FROM_EMAIL || 'noreply@taskboard.local'}>`,
+    to,
+    subject,
+    html
+  });
+}
+
+module.exports = { sendInvitation, sendNotification, sendTaskAssigned, sendDueReminder, sendMentionEmail };

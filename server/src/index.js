@@ -1,4 +1,16 @@
 require('dotenv').config();
+
+// Sentry — initialise before anything else so it captures startup errors
+const Sentry = require('@sentry/node');
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV || 'development',
+    tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.2 : 0
+  });
+  console.log('Sentry initialised');
+}
+
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -28,6 +40,23 @@ const { startScheduler } = require('./services/scheduler');
 const IS_PROD = process.env.NODE_ENV === 'production';
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:3000';
 
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: IS_PROD,
+  sameSite: IS_PROD ? 'strict' : 'lax',
+  maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+};
+
+const setAuthCookies = (res, token, refreshToken) => {
+  res.cookie('access_token', token, { ...COOKIE_OPTIONS, maxAge: 15 * 60 * 1000 });
+  res.cookie('refresh_token', refreshToken, COOKIE_OPTIONS);
+};
+
+const clearAuthCookies = (res) => {
+  res.clearCookie('access_token');
+  res.clearCookie('refresh_token');
+};
+
 const app = express();
 const server = http.createServer(app);
 
@@ -50,6 +79,7 @@ app.use(cors({
 // ─── Body parsing ────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(require('cookie-parser')());
 
 // ─── Sanitisation ────────────────────────────────────────────────────────────
 // Strip $ and . from request bodies/params/query so Mongo operators can't be injected
@@ -116,7 +146,10 @@ app.use((req, res) => res.status(404).json({ message: 'Not found' }));
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   const status = err.status || 500;
-  if (status >= 500) console.error('[error]', err.stack);
+  if (status >= 500) {
+    console.error('[error]', err.stack);
+    if (process.env.SENTRY_DSN) Sentry.captureException(err);
+  }
   if (err.name === 'CastError') return res.status(400).json({ message: 'Invalid ID format' });
   if (err.name === 'ValidationError') return res.status(400).json({ message: err.message });
   if (err.message && err.message.startsWith('CORS')) return res.status(403).json({ message: err.message });

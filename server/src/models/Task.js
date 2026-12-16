@@ -1,19 +1,25 @@
 const mongoose = require('mongoose');
 
+const checklistItemSchema = new mongoose.Schema({
+  text: { type: String, required: true, trim: true },
+  completed: { type: Boolean, default: false },
+  completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  completedAt: { type: Date, default: null }
+}, { timestamps: true });
+
+const attachmentSchema = new mongoose.Schema({
+  filename:   { type: String, required: true },
+  url:        { type: String, required: true },
+  publicId:   { type: String },              // Cloudinary public_id for deletion
+  mimetype:   { type: String },
+  size:       { type: Number },
+  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+}, { timestamps: true });
+
 const commentSchema = new mongoose.Schema({
-  text: {
-    type: String,
-    required: [true, 'Comment text is required'],
-    trim: true
-  },
-  user: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  }
-}, {
-  timestamps: true
-});
+  text: { type: String, required: [true, 'Comment text is required'], trim: true },
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }
+}, { timestamps: true });
 
 const taskSchema = new mongoose.Schema({
   title: {
@@ -59,7 +65,10 @@ const taskSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
-  comments: [commentSchema]
+  comments: [commentSchema],
+  checklist: [checklistItemSchema],
+  attachments: [attachmentSchema],
+  labels: [{ type: String, trim: true }]
 }, {
   timestamps: true
 });
